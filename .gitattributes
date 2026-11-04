@@ -1,0 +1,4 @@
+* text=auto
+# scripts copied into Linux images must keep LF (core.autocrlf would give them CRLF on Windows checkouts)
+*.sh text eol=lf
+*.ps1 text eol=crlf

@@ -1,3 +1,4 @@
+# DONE 2026-11-04 (kept as a record; running it again changes nothing: the old containers and volumes are gone).
 # One-time move of newBikeService's Grafana stack into Infa (2026-11-04), keeping its history: metrics (Prometheus),
 # logs (Loki), traces (Tempo) and Grafana's own data (admin password, alert states).
 #

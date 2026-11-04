@@ -64,3 +64,56 @@ groups:
               expression: A
               conditions:
                 - evaluator: { type: lt, params: [20] }
+
+      # infa-backup (Infa README "Backup"): one run a night; BACKUP_OK carries nas=ok|failed|off
+      - uid: infa-backup-missing
+        title: No successful Infa backup in 26 hours
+        condition: C
+        for: 0s
+        noDataState: Alerting
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "infa-backup has not logged BACKUP_OK for 26 hours: databases and files of every project are not backed up (docker logs infa-backup)"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 93600, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: sum(count_over_time({service="infa-backup"} |= "BACKUP_OK" [26h]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+
+      - uid: infa-backup-nas
+        title: Infa backup not copied to the NAS
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "The last nights' backup reached only the server's disk, not the NAS (off, asleep or unreachable): BACKUP_WARN in docker logs infa-backup"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 93600, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: sum(count_over_time({service="infa-backup"} |= "BACKUP_OK" |= "nas=failed" [26h]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }

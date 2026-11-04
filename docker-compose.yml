@@ -136,6 +136,47 @@ services:
     mem_limit: 64m
     networks: [infa]
 
+  # ---------------------------------------------------------------- backup (README: Backup)
+  # Nightly: every database of infa-postgres + every bucket of infa-s3 into BACKUP_DIR on the server, then mirrored to
+  # the NAS over SMB by rclone (no mount: a sleeping or switched-off NAS can't keep this container from starting).
+  infa-backup:
+    build: ./backup
+    image: infa/backup:1.0
+    container_name: infa-backup
+    restart: unless-stopped
+    environment:
+      PGHOST: infa-postgres
+      PGUSER: ${POSTGRES_ADMIN_USER:-infa_admin}
+      PGPASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD in .env}
+      BACKUP_AT: ${BACKUP_AT:-04:00}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      S3_CHANGED_KEEP_DAYS: ${S3_CHANGED_KEEP_DAYS:-30}
+      TZ: ${TZ:-Europe/Moscow}
+      # infa-s3 with a read-only key on every bucket (infa-s3.ps1 backupkey)
+      RCLONE_CONFIG_INFA_TYPE: s3
+      RCLONE_CONFIG_INFA_PROVIDER: Other
+      RCLONE_CONFIG_INFA_ENDPOINT: http://infa-s3:3900
+      RCLONE_CONFIG_INFA_REGION: garage
+      RCLONE_CONFIG_INFA_FORCE_PATH_STYLE: "true"
+      RCLONE_CONFIG_INFA_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY:?run .\infa-s3.ps1 backupkey}
+      RCLONE_CONFIG_INFA_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_KEY:?run .\infa-s3.ps1 backupkey}
+      # the NAS (empty NAS_HOST = local copy only); guest login when NAS_USER is guest and no password is set
+      RCLONE_CONFIG_NAS_TYPE: smb
+      RCLONE_CONFIG_NAS_HOST: ${NAS_HOST:-}
+      RCLONE_CONFIG_NAS_USER: ${NAS_USER:-guest}
+      NAS_PATH: ${NAS_PATH:-Public/ServerBackup}
+    volumes:
+      # a folder on the SERVER (Docker Desktop understands C:/...)
+      - ${BACKUP_DIR:-C:/Infa/backup}:/backups
+    # the Postgres image declares a data volume: a tmpfs instead, so no anonymous volume is left per container
+    tmpfs:
+      - /var/lib/postgresql
+    depends_on:
+      infa-postgres:
+        condition: service_healthy
+    mem_limit: 256m
+    networks: [infa]
+
   # ---------------------------------------------------------------- observability (README: Observability)
   # Grafana stack for every project: Alloy collects, Prometheus / Loki / Tempo store, Grafana shows. Moved here from
   # newBikeService on 2026-11-04 (its ADR-0007); configs in observability/.
