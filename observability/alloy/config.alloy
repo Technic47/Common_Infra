@@ -1,0 +1,162 @@
+// Grafana Alloy: the one collector of the home server, for every project (Infa README, "Observability").
+// - logs:    stdout of every container, via the Docker socket -> Loki
+// - metrics: OTLP from the services, containers that ask to be scraped (labels below), the Windows host -> Prometheus
+// - traces:  OTLP from the services -> Tempo
+
+// ---------------------------------------------------------------- logs (all containers)
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+// Loki labels: project (compose project), service (compose service, e.g. bs-garage), container. Containers started
+// without compose have only `container`.
+discovery.relabel "logs" {
+  targets = discovery.docker.containers.targets
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "project"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  targets          = discovery.relabel.logs.output
+  forward_to       = [loki.process.ecs.receiver]
+  refresh_interval = "30s"
+}
+
+// Java services write ECS JSON: lift the level to a label and keep trace/request ids for search and linking.
+// Other lines pass through unchanged.
+loki.process "ecs" {
+  stage.json {
+    expressions = {
+      level      = "log.level",
+      trace_id   = "traceId",
+      request_id = "requestId",
+    }
+  }
+  stage.labels {
+    values = { level = "" }
+  }
+  stage.structured_metadata {
+    values = { trace_id = "", request_id = "" }
+  }
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://infa-loki:3100/loki/api/v1/push"
+  }
+}
+
+// ---------------------------------------------------------------- metrics + traces from the services (OTLP)
+// Services send to http://infa-alloy:4318 (HTTP) or infa-alloy:4317 (gRPC) over the network "infa".
+otelcol.receiver.otlp "services" {
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+  output {
+    metrics = [otelcol.processor.batch.default.input]
+    traces  = [otelcol.processor.batch.default.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  output {
+    metrics = [otelcol.exporter.prometheus.default.input]
+    traces  = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+otelcol.exporter.prometheus "default" {
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "infa-tempo:4317"
+    tls {
+      insecure = true
+    }
+  }
+}
+
+// ---------------------------------------------------------------- containers that ask to be scraped
+// A container on the network "infa" with these labels is scraped, whatever project it belongs to:
+//   infa.metrics.port: "9187"        required, the port inside the container
+//   infa.metrics.job:  "postgres"    optional, default: the compose service name
+//   infa.metrics.path: "/metrics"    optional
+// instance = the container name. Docker gives one target per exposed port; they collapse into one after relabeling.
+discovery.relabel "scrape" {
+  targets = discovery.docker.containers.targets
+  rule {
+    source_labels = ["__meta_docker_container_label_infa_metrics_port"]
+    regex         = ".+"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_name", "__meta_docker_container_label_infa_metrics_port"]
+    regex         = "/(.+);(.+)"
+    replacement   = "$1:$2"
+    target_label  = "__address__"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.+)"
+    target_label  = "instance"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "job"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_infa_metrics_job"]
+    regex         = "(.+)"
+    target_label  = "job"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_infa_metrics_path"]
+    regex         = "(.+)"
+    target_label  = "__metrics_path__"
+  }
+}
+
+prometheus.scrape "containers" {
+  targets         = discovery.relabel.scrape.output
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.default.receiver]
+}
+
+// ---------------------------------------------------------------- the server itself (Windows host)
+// windows_exporter (port 9182): CPU, memory, disks, network, uptime. OhmGraphite (LibreHardwareMonitor, port 4445):
+// temperatures, power, fans. nvidia_gpu_exporter (port 9835): every NVIDIA card, also TCC ones (P102-100).
+// All three run on Windows as services (observability/README.md). Reached through the Docker host gateway; on another
+// host without them the scrape simply fails (target down), nothing else.
+prometheus.scrape "host" {
+  targets = [
+    {"__address__" = "host.docker.internal:9182", "job" = "windows", "instance" = "home-server"},
+    {"__address__" = "host.docker.internal:4445", "job" = "sensors", "instance" = "home-server"},
+    {"__address__" = "host.docker.internal:9835", "job" = "nvidia", "instance" = "home-server"},
+  ]
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.default.receiver]
+}
+
+prometheus.remote_write "default" {
+  endpoint {
+    url = "http://infa-prometheus:9090/api/v1/write"
+  }
+}

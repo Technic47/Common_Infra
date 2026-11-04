@@ -1,0 +1,251 @@
+# Infa: shared infrastructure of the home server, used by several projects (newBikeService, later others).
+# Every container is called infa-*; projects reach them over the Docker network "infa" (external: true in their
+# compose files), never through each other's networks. Configs are baked into images (no bind mounts), so the
+# stack deploys through a remote Docker context too. Secrets: .env (git-ignored), see .env.example.
+name: infa
+
+services:
+  # S3 storage (replaces MinIO, which no longer publishes images or updates). Garage, single node.
+  # One-time setup after the first start and one access key + buckets per project: README.md.
+  infa-s3:
+    build: ./garage
+    image: infa/garage:2.5.0
+    container_name: infa-s3
+    hostname: infa-s3
+    restart: unless-stopped
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?set GARAGE_RPC_SECRET in .env (openssl rand -hex 32)}
+    volumes:
+      - infa-s3-meta:/var/lib/garage/meta
+      - infa-s3-data:/var/lib/garage/data
+    ports:
+      # S3 API for tools on the server itself (backups, aws/rclone); projects use http://infa-s3:3900
+      - "127.0.0.1:${S3_HOST_PORT:-3900}:3900"
+    healthcheck:
+      # the image has no shell: the garage binary asks its own node
+      test: ["CMD", "/garage", "status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    labels:
+      # Alloy scrapes Garage's metrics on the admin port (no metrics token set: open inside the network only)
+      infa.metrics.port: "3903"
+      infa.metrics.job: s3
+    mem_limit: 512m
+    networks: [infa]
+
+  # PostgreSQL 18 + pgvector, one server for every project: one database + owner role per service (infa-pg.ps1).
+  # The admin login is for setup and backups only; apps use their own roles.
+  infa-postgres:
+    image: pgvector/pgvector:0.8.7-pg18-trixie
+    container_name: infa-postgres
+    hostname: infa-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-infa_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD in .env}
+      POSTGRES_DB: postgres
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "max_connections=200"]
+    volumes:
+      # Postgres 18 images keep data in /var/lib/postgresql/18/docker: mount the parent directory
+      - infa-postgres-data:/var/lib/postgresql
+    ports:
+      # admin tools on the server itself; projects use infa-postgres:5432
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5434}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 1g
+    networks: [infa]
+
+  # Kafka 4 (KRaft, no ZooKeeper), single node. Profile "kafka": no project uses events yet (2026-11-02), so it starts
+  # only with COMPOSE_PROFILES=kafka in .env. Topics are named <project>.<context>.<event>.v<N> (e.g. bs.catalog.item.v1)
+  # and created by their owners (auto-create is off).
+  infa-kafka:
+    image: apache/kafka:4.4.0
+    container_name: infa-kafka
+    hostname: infa-kafka
+    restart: unless-stopped
+    profiles: [kafka]
+    environment:
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:?set KAFKA_CLUSTER_ID in .env}
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@infa-kafka:9093
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://infa-kafka:9092,HOST://localhost:${KAFKA_HOST_PORT:-9094}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - infa-kafka-data:/var/lib/kafka/data
+    ports:
+      # tools on the server itself; projects use infa-kafka:9092
+      - "127.0.0.1:${KAFKA_HOST_PORT:-9094}:9094"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    mem_limit: 1g
+    networks: [infa]
+
+  # ---------------------------------------------------------------- exporters of the services above
+  infa-postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.20.1
+    container_name: infa-postgres-exporter
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_URI: infa-postgres:5432/postgres?sslmode=disable
+      DATA_SOURCE_USER: ${POSTGRES_ADMIN_USER:-infa_admin}
+      DATA_SOURCE_PASS: ${POSTGRES_ADMIN_PASSWORD}
+    labels:
+      infa.metrics.port: "9187"
+      infa.metrics.job: postgres
+    depends_on:
+      infa-postgres:
+        condition: service_healthy
+    mem_limit: 64m
+    networks: [infa]
+
+  infa-kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.10.0
+    container_name: infa-kafka-exporter
+    restart: unless-stopped
+    profiles: [kafka]
+    command: ["--kafka.server=infa-kafka:9092"]
+    labels:
+      infa.metrics.port: "9308"
+      infa.metrics.job: kafka
+    depends_on:
+      infa-kafka:
+        condition: service_healthy
+    mem_limit: 64m
+    networks: [infa]
+
+  # ---------------------------------------------------------------- observability (README: Observability)
+  # Grafana stack for every project: Alloy collects, Prometheus / Loki / Tempo store, Grafana shows. Moved here from
+  # newBikeService on 2026-11-04 (its ADR-0007); configs in observability/.
+  # Alloy reads every container's log through the Docker socket (the one bind mount of Infa: the socket, not a file).
+  infa-alloy:
+    build: ./observability/alloy
+    image: infa/alloy:1.20.1
+    container_name: infa-alloy
+    hostname: infa-alloy
+    restart: unless-stopped
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data",
+              "/etc/alloy/config.alloy"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - infa-alloy-data:/var/lib/alloy/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"          # windows_exporter, OhmGraphite, nvidia_gpu_exporter on the host
+    mem_limit: 384m
+    networks: [infa]
+
+  infa-prometheus:
+    build: ./observability/prometheus
+    image: infa/prometheus:3.15.0
+    container_name: infa-prometheus
+    hostname: infa-prometheus
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus",
+              "--storage.tsdb.retention.time=${METRICS_RETENTION:-90d}", "--web.enable-remote-write-receiver"]
+    volumes:
+      - infa-prometheus-data:/prometheus
+    ports:
+      # Read-only API for LAN gadgets (the ESP-01 monitor): PROMETHEUS_BIND=192.168.1.72 on the home server, whose
+      # Windows firewall rule "Prometheus (LAN 9090)" limits it to the local subnet. No login: never on a public host.
+      - "${PROMETHEUS_BIND:-127.0.0.1}:9090:9090"
+    mem_limit: 768m
+    networks: [infa]
+
+  infa-loki:
+    build: ./observability/loki
+    image: infa/loki:3.7.8
+    container_name: infa-loki
+    hostname: infa-loki
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - infa-loki-data:/loki
+    mem_limit: 512m
+    networks: [infa]
+
+  infa-tempo:
+    build: ./observability/tempo
+    image: infa/tempo:2.10.8
+    container_name: infa-tempo
+    hostname: infa-tempo
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo/tempo.yml"]
+    volumes:
+      - infa-tempo-data:/var/tempo
+    mem_limit: 512m
+    networks: [infa]
+
+  # Served under /grafana/: through a project's reverse proxy (newBikeService's Caddy: https://<host>:8443/grafana/)
+  # and on the server's localhost for when that project is down (http://127.0.0.1:3000/grafana/, e.g. ssh -L).
+  infa-grafana:
+    build: ./observability/grafana
+    image: infa/grafana:13.2.3
+    container_name: infa-grafana
+    hostname: infa-grafana
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://127.0.0.1:3000/grafana/}
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ADMIN_USER: admin
+      # used only when the data volume is new; later the password lives in Grafana's database
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - infa-grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"
+    mem_limit: 512m
+    networks: [infa]
+
+volumes:
+  # named volumes (inside WSL2 on Windows, never NTFS bind mounts). `docker compose down -v` deletes them: never on
+  # the server.
+  infa-s3-meta:
+    name: infa-s3-meta
+  infa-s3-data:
+    name: infa-s3-data
+  infa-postgres-data:
+    name: infa-postgres-data
+  infa-kafka-data:
+    name: infa-kafka-data
+  infa-alloy-data:
+    name: infa-alloy-data
+  infa-prometheus-data:
+    name: infa-prometheus-data
+  infa-loki-data:
+    name: infa-loki-data
+  infa-tempo-data:
+    name: infa-tempo-data
+  infa-grafana-data:
+    name: infa-grafana-data
+
+networks:
+  # fixed name, so other projects can join it: networks: { infa: { external: true } }
+  infa:
+    name: infa

@@ -1,0 +1,66 @@
+# Alerts of the home server itself (hardware, disk). Shown in Grafana only for now; push delivery (e.g. Telegram)
+# is a contact point later. uids keep their old bs- prefix: Grafana updates the rules in place.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: server
+    folder: Server
+    interval: 1m
+    rules:
+      - uid: bs-too-hot
+        title: Server hardware too hot
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "CPU above 90 °C, a GPU core above 87 °C or the SSD above 75 °C for 5 minutes (dust, fans, load)"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                (max(ohm_cpu_celsius{job="sensors",sensor!~".*(Distance|TjMax).*"}) > 90)
+                or (max(nvidia_smi_temperature_gpu{job="nvidia"}) > 87)
+                or (max(ohm_hdd_celsius{job="sensors",sensor="Temperature"}) > 75)
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: bs-disk-low
+        title: Disk C free below 20 %
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "The server's C: drive has less than 20 % free space (models, backups, Docker data)"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                100 * windows_logical_disk_free_bytes{job="windows",volume="C:"}
+                / windows_logical_disk_size_bytes{job="windows",volume="C:"}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [20] }

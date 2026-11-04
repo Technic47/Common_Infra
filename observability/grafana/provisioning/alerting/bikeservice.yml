@@ -1,0 +1,200 @@
+# newBikeService alerts (its ADR-0007). Shown in Grafana only for now; push delivery (e.g. Telegram) is a contact
+# point later.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: bikeservice
+    folder: BikeService
+    interval: 1m
+    rules:
+      - uid: bs-service-down
+        title: Service down
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.service }} sent no metrics for 3 minutes (stopped, crashed or unhealthy)"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                absent_over_time(jvm_memory_used_bytes{service="gateway",area="heap"}[3m])
+                or absent_over_time(jvm_memory_used_bytes{service="garage-service",area="heap"}[3m])
+                or absent_over_time(jvm_memory_used_bytes{service="catalog-service",area="heap"}[3m])
+                or absent_over_time(jvm_memory_used_bytes{service="media-service",area="heap"}[3m])
+                or absent_over_time(jvm_memory_used_bytes{service="ai-service",area="heap"}[3m])
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      # A service that can't start restarts forever (restart: unless-stopped) and burns CPU. Seen 2026-10-13: after a
+      # server reboot bs-postgres came back without its network and every app failed with UnknownHostException.
+      - uid: bs-crash-loop
+        title: Service keeps crashing at startup
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.service }} failed to start at least twice in 15 minutes (restart loop: check its log for the cause)"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: sum by (service) (count_over_time({container=~"bs-.+"} |= "Application run failed" [15m]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [1] }
+
+      - uid: bs-postgres-unreachable
+        title: Database unreachable
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "A postgres-exporter can't reach its database server (stopped, crashed or off its network): see pg_up by instance"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: min(pg_up{job="postgres"})
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+
+      - uid: bs-error-rate
+        title: Error rate above 5 %
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.service }}: more than 5 % of requests end with 5xx"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                100 * sum by (service) (rate(http_server_requests_milliseconds_count{status=~"5..",uri!~"/actuator.*"}[5m]))
+                / sum by (service) (rate(http_server_requests_milliseconds_count{uri!~"/actuator.*"}[5m]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [5] }
+
+      - uid: bs-outbox-stuck
+        title: Outbox events not sent for 5 minutes
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.service }}: the oldest unsent event is older than 5 minutes (Kafka down?)"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: max by (service) (bs_outbox_oldest_age_seconds)
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [300] }
+
+      - uid: bs-dead-letters
+        title: Events in a dead-letter topic
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "An event on {{ $labels.topic }} failed all retries and was moved to its .dlt topic"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum by (topic) (increase(bs_events_dlt_total[1h]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: bs-backup-missing
+        title: No successful backup in 26 hours
+        condition: C
+        for: 0s
+        noDataState: Alerting
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "The nightly backup (bs-backup) has not logged BACKUP_OK for 26 hours"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 93600, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: sum(count_over_time({service="bs-backup"} |= "BACKUP_OK" [26h]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }

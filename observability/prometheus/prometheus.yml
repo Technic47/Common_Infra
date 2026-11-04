@@ -1,0 +1,10 @@
+# Prometheus only stores: Alloy pushes everything via remote write. Retention is a command-line flag
+# (docker-compose.yml: --storage.tsdb.retention.time=${METRICS_RETENTION}).
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

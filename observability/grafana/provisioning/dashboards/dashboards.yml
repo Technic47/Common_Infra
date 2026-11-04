@@ -1,0 +1,12 @@
+apiVersion: 1
+
+# One Grafana folder per subfolder of grafana/dashboards: Server/ -> "Server", BikeService/ -> "BikeService".
+# A new project adds its own subfolder.
+providers:
+  - name: infa
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards     # in the image, not in the data volume
+      foldersFromFilesStructure: true
