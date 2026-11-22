@@ -5,7 +5,7 @@
     "bikeservice",
     "host"
   ],
-  "description": "The home server itself (windows_exporter; GPUs from nvidia_gpu_exporter; CPU/SSD temperatures and fans from OhmGraphite): CPU, RAM, disk, GPU, network. Provisioned from infra/observability; edit the JSON there.",
+  "description": "The home server itself (Ubuntu: node_exporter + hwmon; disks from smartctl_exporter; GPUs from nvidia_gpu_exporter): CPU, RAM, disk, GPU, network. Provisioned from infra/observability; edit the JSON there.",
   "timezone": "browser",
   "refresh": "30s",
   "time": {
@@ -44,7 +44,7 @@
       },
       "targets": [
         {
-          "expr": "100 * (1 - avg(rate(windows_cpu_time_total{job=\"windows\",mode=\"idle\"}[5m])))",
+          "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\"}[5m])))",
           "instant": true,
           "refId": "A",
           "datasource": {
@@ -103,7 +103,7 @@
       },
       "targets": [
         {
-          "expr": "100 * (windows_memory_physical_total_bytes{job=\"windows\"} - windows_memory_available_bytes{job=\"windows\"}) / windows_memory_physical_total_bytes{job=\"windows\"}",
+          "expr": "100 * (node_memory_MemTotal_bytes{job=\"node\"} - node_memory_MemAvailable_bytes{job=\"node\"}) / node_memory_MemTotal_bytes{job=\"node\"}",
           "instant": true,
           "refId": "A",
           "datasource": {
@@ -145,12 +145,12 @@
         },
         "showThresholdMarkers": true
       },
-      "description": "Windows + the WSL2 VM of Docker Desktop (both projects)"
+      "description": "Host RAM; Docker containers included"
     },
     {
       "id": 4,
       "type": "gauge",
-      "title": "Disk C: free",
+      "title": "Disk / free",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -163,7 +163,7 @@
       },
       "targets": [
         {
-          "expr": "100 * windows_logical_disk_free_bytes{job=\"windows\",volume=\"C:\"} / windows_logical_disk_size_bytes{job=\"windows\",volume=\"C:\"}",
+          "expr": "100 * node_filesystem_avail_bytes{job=\"node\",mountpoint=\"/\"} / node_filesystem_size_bytes{job=\"node\",mountpoint=\"/\"}",
           "instant": true,
           "refId": "A",
           "datasource": {
@@ -205,7 +205,7 @@
         },
         "showThresholdMarkers": true
       },
-      "description": "Alert below 20 %"
+      "description": "Root filesystem (NVMe). Alert below 20 %"
     },
     {
       "id": 5,
@@ -223,7 +223,7 @@
       },
       "targets": [
         {
-          "expr": "100 * nvidia_smi_memory_used_bytes{job=\"nvidia\"} / nvidia_smi_memory_total_bytes{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}",
+          "expr": "label_replace(round(100 * nvidia_smi_memory_used_bytes{job=\"nvidia\"} / nvidia_smi_memory_total_bytes{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, 0.1), \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\")",
           "instant": true,
           "legendFormat": "{{name}}",
           "refId": "A",
@@ -284,7 +284,7 @@
       },
       "targets": [
         {
-          "expr": "time() - windows_system_boot_time_timestamp{job=\"windows\"}",
+          "expr": "time() - node_boot_time_seconds{job=\"node\"}",
           "instant": true,
           "refId": "A",
           "datasource": {
@@ -329,7 +329,7 @@
       },
       "targets": [
         {
-          "expr": "windows_memory_physical_total_bytes{job=\"windows\"} - windows_memory_available_bytes{job=\"windows\"}",
+          "expr": "node_memory_MemTotal_bytes{job=\"node\"} - node_memory_MemAvailable_bytes{job=\"node\"}",
           "instant": true,
           "legendFormat": "used",
           "refId": "A",
@@ -339,7 +339,7 @@
           }
         },
         {
-          "expr": "windows_memory_physical_total_bytes{job=\"windows\"}",
+          "expr": "node_memory_MemTotal_bytes{job=\"node\"}",
           "instant": true,
           "legendFormat": "total",
           "refId": "B",
@@ -398,7 +398,7 @@
       },
       "targets": [
         {
-          "expr": "max(ohm_cpu_celsius{job=\"sensors\",sensor!~\".*(Distance|TjMax).*\"})",
+          "expr": "max(node_hwmon_temp_celsius{job=\"node\",chip=~\".*coretemp.*\"})",
           "instant": true,
           "refId": "A",
           "datasource": {
@@ -440,7 +440,7 @@
         },
         "showThresholdMarkers": true
       },
-      "description": "Hottest core. Needs the PawnIO driver on the server (README); empty without it"
+      "description": "Hottest core (coretemp via node_exporter hwmon). Empty if the module is not loaded"
     },
     {
       "id": 10,
@@ -458,7 +458,7 @@
       },
       "targets": [
         {
-          "expr": "nvidia_smi_temperature_gpu{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}",
+          "expr": "label_replace(nvidia_smi_temperature_gpu{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\")",
           "instant": true,
           "legendFormat": "{{name}}",
           "refId": "A",
@@ -506,7 +506,7 @@
     {
       "id": 11,
       "type": "gauge",
-      "title": "GPU hot spot",
+      "title": "NVMe",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -519,70 +519,9 @@
       },
       "targets": [
         {
-          "expr": "{__name__=~\"ohm_gpu(nvidia|amd|intel)_celsius\",job=\"sensors\",sensor=\"GPU Hot Spot\"}",
+          "expr": "smartctl_device_temperature{job=\"smartctl\",temperature_type=\"current\"}",
           "instant": true,
-          "legendFormat": "{{hardware}}",
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "celsius",
-          "min": 20,
-          "max": 110,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 85
-              },
-              {
-                "color": "red",
-                "value": 95
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "showThresholdMarkers": true
-      },
-      "description": "The hottest point of the GPU chip, 10-15 °C above the core. Only for cards in WDDM mode (OhmGraphite): the P102-100 runs in TCC and has no reading here"
-    },
-    {
-      "id": 12,
-      "type": "gauge",
-      "title": "SSD",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 7,
-        "w": 4,
-        "h": 5
-      },
-      "targets": [
-        {
-          "expr": "ohm_hdd_celsius{job=\"sensors\",sensor=\"Temperature\"}",
-          "instant": true,
-          "legendFormat": "{{hardware}}",
+          "legendFormat": "{{device}}",
           "refId": "A",
           "datasource": {
             "type": "prometheus",
@@ -623,7 +562,68 @@
         },
         "showThresholdMarkers": true
       },
-      "description": "Samsung 970 PRO warns at 81 °C and slows down above it"
+      "description": "Disk temperature from smartctl_exporter (NVMe/SATA)"
+    },
+    {
+      "id": 12,
+      "type": "gauge",
+      "title": "GPU hot spot",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "expr": "label_replace(nvidia_smi_temperature_gpu{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\")",
+          "instant": true,
+          "legendFormat": "{{name}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "min": 20,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 80
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "showThresholdMarkers": true
+      },
+      "description": "nvidia-smi exposes only the core temperature; this duplicates the GPU panel. Hot spot is not available on Linux"
     },
     {
       "id": 13,
@@ -641,7 +641,7 @@
       },
       "targets": [
         {
-          "expr": "ohm_cpu_watts{job=\"sensors\",sensor=\"CPU Package\"}",
+          "expr": "node_hwmon_power_average_watts{job=\"node\",chip=~\".*coretemp.*\"}",
           "instant": true,
           "legendFormat": "CPU",
           "refId": "A",
@@ -651,7 +651,7 @@
           }
         },
         {
-          "expr": "nvidia_smi_power_draw_watts{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}",
+          "expr": "label_replace(nvidia_smi_power_draw_watts{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\")",
           "instant": true,
           "legendFormat": "{{name}}",
           "refId": "B",
@@ -680,7 +680,7 @@
         "colorMode": "value",
         "graphMode": "none"
       },
-      "description": "CPU power needs PawnIO (shows 0 without it)"
+      "description": "CPU package power from hwmon (if the chip exposes it; often empty on server boards) + GPU power draw"
     },
     {
       "id": 14,
@@ -698,7 +698,7 @@
       },
       "targets": [
         {
-          "expr": "max(ohm_cpu_celsius{job=\"sensors\",sensor!~\".*(Distance|TjMax).*\"})",
+          "expr": "max(node_hwmon_temp_celsius{job=\"node\",chip=~\".*coretemp.*\"})",
           "legendFormat": "CPU (hottest core)",
           "refId": "A",
           "datasource": {
@@ -707,7 +707,7 @@
           }
         },
         {
-          "expr": "nvidia_smi_temperature_gpu{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}",
+          "expr": "label_replace(nvidia_smi_temperature_gpu{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\")",
           "legendFormat": "{{name}}",
           "refId": "B",
           "datasource": {
@@ -716,18 +716,9 @@
           }
         },
         {
-          "expr": "{__name__=~\"ohm_gpu(nvidia|amd|intel)_celsius\",job=\"sensors\",sensor=\"GPU Hot Spot\"}",
-          "legendFormat": "{{hardware}} hot spot",
+          "expr": "smartctl_device_temperature{job=\"smartctl\",temperature_type=\"current\"}",
+          "legendFormat": "{{device}}",
           "refId": "C",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          }
-        },
-        {
-          "expr": "ohm_hdd_celsius{job=\"sensors\",sensor=\"Temperature\"}",
-          "legendFormat": "{{hardware}}",
-          "refId": "D",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -740,7 +731,9 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {
+        "showPoints": "never"
+      }
     },
     {
       "id": 15,
@@ -758,7 +751,7 @@
       },
       "targets": [
         {
-          "expr": "ohm_cpu_watts{job=\"sensors\",sensor=\"CPU Package\"}",
+          "expr": "node_hwmon_power_average_watts{job=\"node\",chip=~\".*coretemp.*\"}",
           "legendFormat": "CPU",
           "refId": "A",
           "datasource": {
@@ -767,7 +760,7 @@
           }
         },
         {
-          "expr": "nvidia_smi_power_draw_watts{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}",
+          "expr": "label_replace(nvidia_smi_power_draw_watts{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\")",
           "legendFormat": "{{name}}",
           "refId": "B",
           "datasource": {
@@ -783,7 +776,9 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {
+        "showPoints": "never"
+      }
     },
     {
       "id": 16,
@@ -801,8 +796,8 @@
       },
       "targets": [
         {
-          "expr": "{__name__=~\"ohm_.*_rpm\",job=\"sensors\"} > 0",
-          "legendFormat": "{{hardware}} {{sensor}}",
+          "expr": "node_hwmon_fan_rpm{job=\"node\",chip=~\"nct6775.*\"} > 0",
+          "legendFormat": "{{chip}} {{sensor}}",
           "refId": "A",
           "datasource": {
             "type": "prometheus",
@@ -817,8 +812,10 @@
         },
         "overrides": []
       },
-      "options": {},
-      "description": "Fans the sensors can see (motherboard needs PawnIO). Empty now: the case fans run on a separate controller board (2026-10-11); kept for a later setup"
+      "options": {
+        "showPoints": "never"
+      },
+      "description": "Motherboard fans via nct6775 (node_exporter hwmon). Empty until the module is loaded: sudo modprobe nct6775 (persist in /etc/modules)"
     },
     {
       "id": 17,
@@ -849,7 +846,7 @@
       },
       "targets": [
         {
-          "expr": "100 * (1 - avg(rate(windows_cpu_time_total{job=\"windows\",mode=\"idle\"}[5m])))",
+          "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\"}[5m])))",
           "legendFormat": "CPU",
           "refId": "A",
           "datasource": {
@@ -866,7 +863,9 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {
+        "showPoints": "never"
+      }
     },
     {
       "id": 19,
@@ -884,7 +883,7 @@
       },
       "targets": [
         {
-          "expr": "windows_memory_physical_total_bytes{job=\"windows\"} - windows_memory_available_bytes{job=\"windows\"}",
+          "expr": "node_memory_MemTotal_bytes{job=\"node\"} - node_memory_MemAvailable_bytes{job=\"node\"}",
           "legendFormat": "used",
           "refId": "A",
           "datasource": {
@@ -893,7 +892,7 @@
           }
         },
         {
-          "expr": "windows_memory_committed_bytes{job=\"windows\"}",
+          "expr": "node_memory_Committed_AS_bytes{job=\"node\"}",
           "legendFormat": "committed",
           "refId": "B",
           "datasource": {
@@ -902,8 +901,8 @@
           }
         },
         {
-          "expr": "windows_memory_physical_total_bytes{job=\"windows\"}",
-          "legendFormat": "physical total",
+          "expr": "node_memory_MemTotal_bytes{job=\"node\"}",
+          "legendFormat": "total",
           "refId": "C",
           "datasource": {
             "type": "prometheus",
@@ -917,7 +916,10 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {
+        "showPoints": "never"
+      },
+      "description": "committed = all memory apps have asked for (Linux overcommit accounting)"
     },
     {
       "id": 20,
@@ -935,7 +937,7 @@
       },
       "targets": [
         {
-          "expr": "nvidia_smi_memory_used_bytes{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}",
+          "expr": "label_replace(nvidia_smi_memory_used_bytes{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\")",
           "legendFormat": "{{name}} used",
           "refId": "A",
           "datasource": {
@@ -944,7 +946,7 @@
           }
         },
         {
-          "expr": "nvidia_smi_memory_total_bytes{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}",
+          "expr": "label_replace(nvidia_smi_memory_total_bytes{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\")",
           "legendFormat": "{{name}} total",
           "refId": "B",
           "datasource": {
@@ -959,7 +961,9 @@
         },
         "overrides": []
       },
-      "options": {},
+      "options": {
+        "showPoints": "never"
+      },
       "description": "Models loaded by Ollama show up here; FashionMark's later too"
     },
     {
@@ -978,7 +982,7 @@
       },
       "targets": [
         {
-          "expr": "100 * nvidia_smi_utilization_gpu_ratio{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}",
+          "expr": "label_replace(100 * nvidia_smi_utilization_gpu_ratio{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\")",
           "legendFormat": "{{name}}",
           "refId": "A",
           "datasource": {
@@ -995,8 +999,10 @@
         },
         "overrides": []
       },
-      "options": {},
-      "description": "Share of time the GPU was busy (models, desktop), per card"
+      "options": {
+        "showPoints": "never"
+      },
+      "description": "Share of time the GPU was busy (models, games), per card"
     },
     {
       "id": 22,
@@ -1014,7 +1020,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(windows_net_bytes_received_total{job=\"windows\"}[5m]))",
+          "expr": "sum(rate(node_network_receive_bytes_total{job=\"node\",device=~\"enp.*|eth.*\"}[5m]))",
           "legendFormat": "received",
           "refId": "A",
           "datasource": {
@@ -1023,7 +1029,7 @@
           }
         },
         {
-          "expr": "sum(rate(windows_net_bytes_sent_total{job=\"windows\"}[5m]))",
+          "expr": "sum(rate(node_network_transmit_bytes_total{job=\"node\",device=~\"enp.*|eth.*\"}[5m]))",
           "legendFormat": "sent",
           "refId": "B",
           "datasource": {
@@ -1038,7 +1044,9 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {
+        "showPoints": "never"
+      }
     },
     {
       "id": 23,
@@ -1056,8 +1064,8 @@
       },
       "targets": [
         {
-          "expr": "windows_logical_disk_free_bytes{job=\"windows\",volume=~\"[A-Z]:\"}",
-          "legendFormat": "{{volume}}",
+          "expr": "node_filesystem_avail_bytes{job=\"node\",mountpoint=\"/\"}",
+          "legendFormat": "{{mountpoint}}",
           "refId": "A",
           "datasource": {
             "type": "prometheus",
@@ -1071,7 +1079,9 @@
         },
         "overrides": []
       },
-      "options": {}
+      "options": {
+        "showPoints": "never"
+      }
     }
   ]
 }

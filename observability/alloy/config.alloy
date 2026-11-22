@@ -140,16 +140,15 @@ prometheus.scrape "containers" {
   forward_to      = [prometheus.remote_write.default.receiver]
 }
 
-// ---------------------------------------------------------------- the server itself (Windows host)
-// windows_exporter (port 9182): CPU, memory, disks, network, uptime. OhmGraphite (LibreHardwareMonitor, port 4445):
-// temperatures, power, fans. nvidia_gpu_exporter (port 9835): every NVIDIA card, also TCC ones (P102-100).
-// All three run on Windows as services (observability/README.md). Reached through the Docker host gateway; on another
-// host without them the scrape simply fails (target down), nothing else.
+// ---------------------------------------------------------------- the server itself (Linux host, 2026-11-22)
+// node_exporter: CPU, memory, disks, network, uptime + hwmon (temps/fans/power). smartctl_exporter:
+// NVMe/SATA health + temperature. nvidia_gpu_exporter: every NVIDIA card. All three run as containers in this
+// compose file, scraped over the "infa" network.
 prometheus.scrape "host" {
   targets = [
-    {"__address__" = "host.docker.internal:9182", "job" = "windows", "instance" = "home-server"},
-    {"__address__" = "host.docker.internal:4445", "job" = "sensors", "instance" = "home-server"},
-    {"__address__" = "host.docker.internal:9835", "job" = "nvidia", "instance" = "home-server"},
+    {"__address__" = "infa-node-exporter:9100", "job" = "node", "instance" = "home-server"},
+    {"__address__" = "infa-smartctl-exporter:9633", "job" = "smartctl", "instance" = "home-server"},
+    {"__address__" = "infa-nvidia-gpu-exporter:9835", "job" = "nvidia", "instance" = "home-server"},
   ]
   scrape_interval = "30s"
   forward_to      = [prometheus.remote_write.default.receiver]
