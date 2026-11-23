@@ -103,6 +103,22 @@ services:
     mem_limit: 1g
     networks: [infa]
 
+  # Shared web search (SearXNG metasearch): bs-ai asks it over the "infa" network (JSON), AI agents on the LAN
+  # (Hermes) use <server-ip>:8082 (JSON + HTML UI). Not exposed beyond the LAN on purpose.
+  infa-searxng:
+    build: ./searxng
+    image: infa/searxng:2026.11.2-cccbc9e15
+    container_name: infa-searxng
+    hostname: infa-searxng
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?set SEARXNG_SECRET in .env (openssl rand -hex 32)}
+    ports:
+      # JSON API + UI for machines on the LAN (Hermes); projects use http://infa-searxng:8080 on the network
+      - "${SEARXNG_HOST_PORT:-8082}:8080"
+    mem_limit: 384m
+    networks: [infa]
+
   # ---------------------------------------------------------------- exporters of the services above
   infa-postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.20.1
@@ -277,10 +293,12 @@ services:
       - "--path.sysfs=/host/sys"
       - "--path.rootfs=/host/root"
       - "--collector.hwmon"        # CPU temps/fans/power from /sys/class/hwmon (coretemp, nct6775)
+      - "--collector.textfile.directory=/textfile"   # RAPL watts (rapl-watts.timer on the host)
     volumes:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - /:/host/root:ro
+      - /var/lib/node-exporter/textfile:/textfile:ro
     networks: [infa]
 
   infa-smartctl-exporter:
