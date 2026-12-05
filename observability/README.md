@@ -86,6 +86,33 @@ both cards. Installed in `C:\Program Files\nvidia_gpu_exporter`, started at boot
 (join the name with `* on (uuid) group_left (name) nvidia_smi_gpu_info`).
 Docker Desktop passes only WDDM cards into containers, so a container can't use the P102-100.
 
+## GPUs inside the VMs (passed through)
+
+The host exporter runs with `--collect.backend=exec`: `nvidia-smi` is spawned per scrape, so a card unbound into
+`vfio-pci` simply drops out of the output and the remaining card keeps being scraped — no container restart. A card
+that comes **back** needs `docker restart infa-nvidia-gpu-exporter`, because the container's `/dev/nvidia*` set is
+fixed at start.
+
+Each running VM exposes its own `nvidia_gpu_exporter.exe` on port 9835. Alloy finds them through
+`discovery.file "vms"` → `/etc/alloy/vm-targets.json`, so nothing is baked into the image and a cloned VM needs no
+rebuild: the libvirt hook (`/etc/libvirt/hooks/qemu` on the host) rewrites that file when a VM starts or stops.
+
+Hook side, one entry per running VM (written atomically; Alloy re-reads every 15 s):
+
+    printf '[{"targets":["%s:9835"],"labels":{"instance":"%s"}}]\n' "$VM_IP" "$VM_NAME" \
+        > /etc/alloy/vm-targets.json.tmp && mv /etc/alloy/vm-targets.json.tmp /etc/alloy/vm-targets.json
+
+Seed the file once on the host, otherwise Docker creates a *directory* at that path and the mount breaks:
+
+    echo '[]' | sudo tee /etc/alloy/vm-targets.json
+
+The compose source is an absolute host path (`${ALLOY_VM_TARGETS:-/etc/alloy/vm-targets.json}`) on purpose: the
+stack is deployed over the `remote` Docker context, so a relative `./observability/...` source would be resolved on
+the Windows client and never exist on the server.
+
+Dashboard legends use `display_name`: `GPU_0` / `GPU_1` by uuid while the card is on the host (stable when
+`nvidia-smi` re-numbers the cards after a VM takes one), and the VM's `instance` name once it is passed through.
+
 ## Alerts (Grafana only for now; push delivery later as a contact point)
 Folder **Server** (`server.yml`): disk C:, hardware too hot. Folder **BikeService** (`bikeservice.yml`): the rest.
 Service down (no metrics 3 min) · service keeps crashing at startup ("Application run failed" ≥ 2× in 15 min, Loki) ·

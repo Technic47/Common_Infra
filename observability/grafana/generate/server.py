@@ -51,21 +51,34 @@ RAM_PCT = f'100 * ({RAM_USED}) / node_memory_MemTotal_bytes{{{W}}}'
 # root filesystem of the host (node_exporter sees it via --path.rootfs); the NAS backup mount is not persisted here
 DISK_FREE_PCT = f'100 * node_filesystem_avail_bytes{{{W},mountpoint="/"}} / node_filesystem_size_bytes{{{W},mountpoint="/"}}'
 # GPUs: nvidia_gpu_exporter (reads nvidia-smi, port 9835, job "nvidia"). Series carry `uuid`; the name is joined
-# from gpu_info. short_gpu() shrinks "NVIDIA GeForce RTX 2080 Ti" to "2080 Ti" for legends and gauges.
+# from gpu_info. short_gpu() shrinks "NVIDIA GeForce RTX 2080 Ti" to "2080 Ti"; display_name() picks the legend.
 N = 'job="nvidia"'
 GPU_NAME = f' * on (uuid) group_left (name) nvidia_smi_gpu_info{{{N}}}'
 
 def short_gpu(q):
     return f'label_replace({q}, "name", "$1", "name", ".*RTX ([0-9]+ Ti).*")'
 
+# display_name follows the card, not the slot. While the card sits on the host it is named by uuid, so a VM
+# taking the other card (nvidia-smi re-numbers what is left) does not shift the labels; once the card is
+# passed through, the VM's instance name wins. Order matters: uuid mapping first, instance override last.
+HOST_GPU_NAMES = {"f8c2a01d": "GPU_0", "c32ad3ff": "GPU_1"}   # 03:00.0 -> win-player1, 04:00.0 -> win-player2
+# The capture group is mandatory: with a bare "win-player.*" the replacement "$1" expands to an empty
+# string and Prometheus DELETES display_name instead of renaming it.
+VM_INSTANCE = "(win-player.*)"
+
+def display_name(q):
+    for uid, label in HOST_GPU_NAMES.items():
+        q = f'label_replace({q}, "display_name", "{label}", "uuid", ".*{uid}.*")'
+    return f'label_replace({q}, "display_name", "$1", "instance", "{VM_INSTANCE}")'
+
 VRAM_USED = f'nvidia_smi_memory_used_bytes{{{N}}}'
 VRAM_TOTAL = f'nvidia_smi_memory_total_bytes{{{N}}}'
-VRAM_USED_N = short_gpu(VRAM_USED + GPU_NAME)
-VRAM_TOTAL_N = short_gpu(VRAM_TOTAL + GPU_NAME)
-GPU_TEMP = short_gpu(f'nvidia_smi_temperature_gpu{{{N}}}{GPU_NAME}')
-GPU_POWER = short_gpu(f'nvidia_smi_power_draw_watts{{{N}}}{GPU_NAME}')
-GPU_LOAD = short_gpu(f'100 * nvidia_smi_utilization_gpu_ratio{{{N}}}{GPU_NAME}')
-GPU_MEM_PCT = short_gpu(f'round(100 * {VRAM_USED} / {VRAM_TOTAL}{GPU_NAME}, 0.1)')
+VRAM_USED_N = display_name(short_gpu(VRAM_USED + GPU_NAME))
+VRAM_TOTAL_N = display_name(short_gpu(VRAM_TOTAL + GPU_NAME))
+GPU_TEMP = display_name(short_gpu(f'nvidia_smi_temperature_gpu{{{N}}}{GPU_NAME}'))
+GPU_POWER = display_name(short_gpu(f'nvidia_smi_power_draw_watts{{{N}}}{GPU_NAME}'))
+GPU_LOAD = display_name(short_gpu(f'100 * nvidia_smi_utilization_gpu_ratio{{{N}}}{GPU_NAME}'))
+GPU_MEM_PCT = display_name(short_gpu(f'round(100 * {VRAM_USED} / {VRAM_TOTAL}{GPU_NAME}, 0.1)'))
 
 # Sensors: node_exporter's hwmon collector reads /sys/class/hwmon on the host. Needs the kernel modules:
 # coretemp (CPU temperatures, on Xeon via ISA) and nct6775 (motherboard fans). Power channels come from the chips
@@ -93,7 +106,7 @@ panel("gauge", "Disk / free", 8, 1, 4, 5, [{"expr": DISK_FREE_PCT, "instant": Tr
       extra_defaults={"min": 0, "max": 100, "thresholds": thresholds(("red", None), ("orange", 20), ("green", 30))},
       options=gauge, desc="Root filesystem (NVMe). Alert below 20 %")
 panel("gauge", "GPU memory used", 12, 1, 4, 5,
-      [{"expr": GPU_MEM_PCT, "instant": True, "legendFormat": "{{name}}"}],
+      [{"expr": GPU_MEM_PCT, "instant": True, "legendFormat": "{{display_name}}"}],
       unit="percent",
       extra_defaults={"min": 0, "max": 100, "thresholds": thresholds(("green", None), ("orange", 80), ("red", 95))},
       options=gauge, desc="One gauge per graphics card (nvidia_gpu_exporter)")
@@ -108,7 +121,7 @@ row("Temperatures", 6)
 panel("gauge", "CPU", 0, 7, 4, 5, [{"expr": CPU_TEMP, "instant": True}], unit="celsius",
       extra_defaults={**temp_gauge, "max": 100, "thresholds": thresholds(("green", None), ("orange", 75), ("red", 88))},
       options=gauge, desc="Hottest core (coretemp via node_exporter hwmon). Empty if the module is not loaded")
-panel("gauge", "GPU", 4, 7, 4, 5, [{"expr": GPU_TEMP, "instant": True, "legendFormat": "{{name}}"}],
+panel("gauge", "GPU", 4, 7, 4, 5, [{"expr": GPU_TEMP, "instant": True, "legendFormat": "{{display_name}}"}],
       unit="celsius",
       extra_defaults={**temp_gauge, "max": 100, "thresholds": thresholds(("green", None), ("orange", 75), ("red", 85))},
       options=gauge, desc="Core temperature, one gauge per graphics card (nvidia_gpu_exporter)")
@@ -116,23 +129,23 @@ panel("gauge", "NVMe", 8, 7, 4, 5, [{"expr": SSD_TEMP, "instant": True, "legendF
       unit="celsius",
       extra_defaults={**temp_gauge, "max": 85, "thresholds": thresholds(("green", None), ("orange", 60), ("red", 70))},
       options=gauge, desc="Disk temperature from smartctl_exporter (NVMe/SATA)")
-panel("gauge", "GPU hot spot", 12, 7, 4, 5, [{"expr": GPU_TEMP, "instant": True, "legendFormat": "{{name}}"}],
+panel("gauge", "GPU hot spot", 12, 7, 4, 5, [{"expr": GPU_TEMP, "instant": True, "legendFormat": "{{display_name}}"}],
       unit="celsius",
       extra_defaults={**temp_gauge, "max": 100, "thresholds": thresholds(("green", None), ("orange", 80), ("red", 90))},
       options=gauge, desc="nvidia-smi exposes only the core temperature; this duplicates the GPU panel. "
                           "Hot spot is not available on Linux")
 panel("stat", "Power", 16, 7, 8, 5,
       [{"expr": CPU_POWER, "instant": True, "legendFormat": "CPU"},
-       {"expr": GPU_POWER, "instant": True, "legendFormat": "{{name}}"}],
+       {"expr": GPU_POWER, "instant": True, "legendFormat": "{{display_name}}"}],
       unit="watt", extra_defaults=NEUTRAL, options={**stat, "graphMode": "none"},
       desc="CPU package power from hwmon (if the chip exposes it; often empty on server boards) + GPU power draw")
 panel("timeseries", "Temperatures", 0, 12, 12, 8,
       [{"expr": CPU_TEMP, "legendFormat": "CPU (hottest core)"},
-       {"expr": GPU_TEMP, "legendFormat": "{{name}}"},
+       {"expr": GPU_TEMP, "legendFormat": "{{display_name}}"},
        {"expr": SSD_TEMP, "legendFormat": "{{device}}"}], unit="celsius")
 panel("timeseries", "Power", 12, 12, 6, 8,
       [{"expr": CPU_POWER, "legendFormat": "CPU"},
-       {"expr": GPU_POWER, "legendFormat": "{{name}}"}], unit="watt", extra_defaults={"min": 0})
+       {"expr": GPU_POWER, "legendFormat": "{{display_name}}"}], unit="watt", extra_defaults={"min": 0})
 panel("timeseries", "Fans", 18, 12, 6, 8,
       [{"expr": FANS, "legendFormat": "{{chip}} {{sensor}}"}], unit="rotrpm",
       extra_defaults={"min": 0},
@@ -148,11 +161,11 @@ panel("timeseries", "Memory", 12, 21, 12, 8,
        {"expr": f'node_memory_MemTotal_bytes{{{W}}}', "legendFormat": "total"}],
       unit="bytes", desc="committed = all memory apps have asked for (Linux overcommit accounting)")
 panel("timeseries", "GPU memory", 0, 29, 12, 8,
-      [{"expr": VRAM_USED_N, "legendFormat": "{{name}} used"},
-       {"expr": VRAM_TOTAL_N, "legendFormat": "{{name}} total"}], unit="bytes",
+      [{"expr": VRAM_USED_N, "legendFormat": "{{display_name}} used"},
+       {"expr": VRAM_TOTAL_N, "legendFormat": "{{display_name}} total"}], unit="bytes",
       desc="Models loaded by Ollama show up here; FashionMark's later too")
 panel("timeseries", "GPU load", 12, 29, 12, 8,
-      [{"expr": GPU_LOAD, "legendFormat": "{{name}}"}], unit="percent", extra_defaults={"min": 0, "max": 100},
+      [{"expr": GPU_LOAD, "legendFormat": "{{display_name}}"}], unit="percent", extra_defaults={"min": 0, "max": 100},
       desc="Share of time the GPU was busy (models, games), per card")
 panel("timeseries", "Network", 0, 37, 12, 8,
       [{"expr": f'sum(rate(node_network_receive_bytes_total{{{W},device=~"enp.*|eth.*"}}[5m]))', "legendFormat": "received"},
