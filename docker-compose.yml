@@ -211,7 +211,7 @@ services:
       # Absolute host path on purpose: the stack is deployed over the "remote" context, so a relative
       # ./observability/... source would be resolved on the Windows client and never exist on the server.
       # /etc/libvirt/hooks/qemu rewrites exactly this file; seed it with [] once (see the deploy notes).
-      - ${ALLOY_VM_TARGETS:-/etc/alloy/vm-targets.json}:/etc/alloy/vm-targets.json:ro
+      - ${ALLOY_DIR:-/etc/alloy}:/etc/alloy:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"          # windows_exporter, OhmGraphite, nvidia_gpu_exporter on the host
     mem_limit: 384m
@@ -323,7 +323,7 @@ services:
     # Pinned explicitly: `exec` runs nvidia-smi per scrape, so a card that is unbound into vfio-pci
     # simply disappears from the output instead of poisoning the collection (the nvml backend treats a
     # lost GPU as a fatal error). shutdown-on-error=false keeps a failed run a metric, not a crash loop.
-    command: ["--collect.backend=exec", "--shutdown-on-error=false"]
+    command: ["--collect.backend=exec"]
     deploy:
       resources:
         reservations:
