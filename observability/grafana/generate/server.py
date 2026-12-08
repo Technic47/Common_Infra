@@ -53,7 +53,7 @@ DISK_FREE_PCT = f'100 * node_filesystem_avail_bytes{{{W},mountpoint="/"}} / node
 # GPUs: nvidia_gpu_exporter (reads nvidia-smi, port 9835, job "nvidia"). Series carry `uuid`; the name is joined
 # from gpu_info. short_gpu() shrinks "NVIDIA GeForce RTX 2080 Ti" to "2080 Ti"; display_name() picks the legend.
 N = 'job="nvidia"'
-GPU_NAME = f' * on (uuid) group_left (name) nvidia_smi_gpu_info{{{N}}}'
+GPU_NAME = f' * on (uuid, instance) group_left (name) nvidia_smi_gpu_info{{{N}}}'
 
 def short_gpu(q):
     return f'label_replace({q}, "name", "$1", "name", ".*RTX ([0-9]+ Ti).*")'

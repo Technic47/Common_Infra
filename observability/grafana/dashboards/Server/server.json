@@ -223,7 +223,7 @@
       },
       "targets": [
         {
-          "expr": "label_replace(label_replace(label_replace(label_replace(round(100 * nvidia_smi_memory_used_bytes{job=\"nvidia\"} / nvidia_smi_memory_total_bytes{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, 0.1), \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
+          "expr": "label_replace(label_replace(label_replace(label_replace(round(100 * nvidia_smi_memory_used_bytes{job=\"nvidia\"} / nvidia_smi_memory_total_bytes{job=\"nvidia\"} * on (uuid, instance) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, 0.1), \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
           "instant": true,
           "legendFormat": "{{display_name}}",
           "refId": "A",
@@ -458,7 +458,7 @@
       },
       "targets": [
         {
-          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_temperature_gpu{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
+          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_temperature_gpu{job=\"nvidia\"} * on (uuid, instance) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
           "instant": true,
           "legendFormat": "{{display_name}}",
           "refId": "A",
@@ -580,7 +580,7 @@
       },
       "targets": [
         {
-          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_temperature_gpu{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
+          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_temperature_gpu{job=\"nvidia\"} * on (uuid, instance) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
           "instant": true,
           "legendFormat": "{{display_name}}",
           "refId": "A",
@@ -651,7 +651,7 @@
           }
         },
         {
-          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_power_draw_watts{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
+          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_power_draw_watts{job=\"nvidia\"} * on (uuid, instance) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
           "instant": true,
           "legendFormat": "{{display_name}}",
           "refId": "B",
@@ -707,7 +707,7 @@
           }
         },
         {
-          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_temperature_gpu{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
+          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_temperature_gpu{job=\"nvidia\"} * on (uuid, instance) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
           "legendFormat": "{{display_name}}",
           "refId": "B",
           "datasource": {
@@ -760,7 +760,7 @@
           }
         },
         {
-          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_power_draw_watts{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
+          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_power_draw_watts{job=\"nvidia\"} * on (uuid, instance) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
           "legendFormat": "{{display_name}}",
           "refId": "B",
           "datasource": {
@@ -937,7 +937,7 @@
       },
       "targets": [
         {
-          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_memory_used_bytes{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
+          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_memory_used_bytes{job=\"nvidia\"} * on (uuid, instance) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
           "legendFormat": "{{display_name}} used",
           "refId": "A",
           "datasource": {
@@ -946,7 +946,7 @@
           }
         },
         {
-          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_memory_total_bytes{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
+          "expr": "label_replace(label_replace(label_replace(label_replace(nvidia_smi_memory_total_bytes{job=\"nvidia\"} * on (uuid, instance) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
           "legendFormat": "{{display_name}} total",
           "refId": "B",
           "datasource": {
@@ -982,7 +982,7 @@
       },
       "targets": [
         {
-          "expr": "label_replace(label_replace(label_replace(label_replace(100 * nvidia_smi_utilization_gpu_ratio{job=\"nvidia\"} * on (uuid) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
+          "expr": "label_replace(label_replace(label_replace(label_replace(100 * nvidia_smi_utilization_gpu_ratio{job=\"nvidia\"} * on (uuid, instance) group_left (name) nvidia_smi_gpu_info{job=\"nvidia\"}, \"name\", \"$1\", \"name\", \".*RTX ([0-9]+ Ti).*\"), \"display_name\", \"GPU_0\", \"uuid\", \".*f8c2a01d.*\"), \"display_name\", \"GPU_1\", \"uuid\", \".*c32ad3ff.*\"), \"display_name\", \"$1\", \"instance\", \"(win-player.*)\")",
           "legendFormat": "{{display_name}}",
           "refId": "A",
           "datasource": {
