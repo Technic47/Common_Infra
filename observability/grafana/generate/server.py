@@ -168,9 +168,10 @@ panel("timeseries", "GPU load", 12, 29, 12, 8,
       [{"expr": GPU_LOAD, "legendFormat": "{{display_name}}"}], unit="percent", extra_defaults={"min": 0, "max": 100},
       desc="Share of time the GPU was busy (models, games), per card")
 # Inverted device filter (the ESP monitor's queries use the same idea): picks up the host NIC whatever it is
-# called (enp*/eth*/eno*/ens*); excludes loopback, Docker and libvirt interfaces so VM traffic is not
-# double-counted - it also crosses the physical NIC.
-NET_DEV = 'device!~"lo|docker.*|veth.*|vnet.*|virbr.*|br-.*"'
+# called (enp*/eth*/eno*/ens*) and nothing else - excludes loopback, every bridge (br0 sits in front of the
+# physical NIC here and would double-count, docker br-*/docker0, libvirt virbr0) and VM taps (veth*/vnet*:
+# VM traffic also crosses the physical NIC).
+NET_DEV = 'device!~"lo|docker.*|veth.*|vnet.*|virbr.*|br.*"'
 panel("timeseries", "Network", 0, 37, 12, 8,
       [{"expr": f'sum(rate(node_network_receive_bytes_total{{{W},{NET_DEV}}}[5m]))', "legendFormat": "received"},
        {"expr": f'sum(rate(node_network_transmit_bytes_total{{{W},{NET_DEV}}}[5m]))', "legendFormat": "sent"}],
