@@ -1020,7 +1020,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(node_network_receive_bytes_total{job=\"node\",device=~\"enp.*|eth.*\"}[5m]))",
+          "expr": "sum(rate(node_network_receive_bytes_total{job=\"node\",device!~\"lo|docker.*|veth.*|vnet.*|virbr.*|br-.*\"}[5m]))",
           "legendFormat": "received",
           "refId": "A",
           "datasource": {
@@ -1029,7 +1029,7 @@
           }
         },
         {
-          "expr": "sum(rate(node_network_transmit_bytes_total{job=\"node\",device=~\"enp.*|eth.*\"}[5m]))",
+          "expr": "sum(rate(node_network_transmit_bytes_total{job=\"node\",device!~\"lo|docker.*|veth.*|vnet.*|virbr.*|br-.*\"}[5m]))",
           "legendFormat": "sent",
           "refId": "B",
           "datasource": {

@@ -143,7 +143,9 @@ prometheus.scrape "containers" {
 // ---------------------------------------------------------------- the server itself (Linux host, 2026-11-22)
 // node_exporter: CPU, memory, disks, network, uptime + hwmon (temps/fans/power). smartctl_exporter:
 // NVMe/SATA health + temperature. nvidia_gpu_exporter: every NVIDIA card. All three run as containers in this
-// compose file, scraped over the "infa" network.
+// compose file. node_exporter uses host networking (netlink is namespace-scoped: on the bridge it saw only
+// its own eth0+lo, so network rates read ~0) and is scraped at host.docker.internal:9100 - the extra_hosts
+// entry on the alloy service; the other two stay on the "infa" network and keep their container DNS names.
 // ---------------------------------------------------------------- VMs with passed-through GPUs
 // The libvirt hook on the host rewrites /etc/alloy/vm-targets.json: a running VM appears there, a stopped
 // one disappears. Keeping the addresses in a file (not in this baked-in config) means a cloned VM needs no
@@ -164,7 +166,7 @@ discovery.relabel "vms" {
 
 prometheus.scrape "host" {
   targets = concat([
-    {"__address__" = "infa-node-exporter:9100", "job" = "node", "instance" = "home-server"},
+    {"__address__" = "host.docker.internal:9100", "job" = "node", "instance" = "home-server"},
     {"__address__" = "infa-smartctl-exporter:9633", "job" = "smartctl", "instance" = "home-server"},
     {"__address__" = "infa-nvidia-gpu-exporter:9835", "job" = "nvidia", "instance" = "home-server"},
   ], discovery.relabel.vms.output)

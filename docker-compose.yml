@@ -285,12 +285,17 @@ services:
     networks: [infa]
 
   # The server itself (Linux, 2026-11-22; replaces the Windows services windows_exporter/OhmGraphite).
-  # Scraped by Alloy over the "infa" network; published on no host port.
+  # Host networking on purpose: the netdev collector enumerates interfaces via netlink, which is scoped to the
+  # caller's network namespace - on the bridge network node_exporter saw only its own eth0+lo and every
+  # node_network_* rate read ~0 (Grafana and the ESP/TFT35 monitor alike). Alloy scrapes it at
+  # host.docker.internal:9100; 9100 then listens on every host interface - firewall it to localhost and the
+  # Docker bridge subnet, like every other host port.
   infa-node-exporter:
     image: prom/node-exporter:latest
     container_name: infa-node-exporter
     hostname: infa-node-exporter
     restart: unless-stopped
+    network_mode: host
     pid: host
     command:
       - "--path.procfs=/host/proc"
@@ -303,7 +308,6 @@ services:
       - /sys:/host/sys:ro
       - /:/host/root:ro
       - /var/lib/node-exporter/textfile:/textfile:ro
-    networks: [infa]
 
   infa-smartctl-exporter:
     image: ghcr.io/prometheus-community/smartctl-exporter:latest
