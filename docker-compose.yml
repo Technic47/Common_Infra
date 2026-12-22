@@ -336,6 +336,22 @@ services:
               count: all
               capabilities: [gpu]
     networks: [infa]
+    
+  # Local DNS server (AdGuard Home): rewrites PetKit cloud domains to petkit-local (.200) and blocks ads on LAN.
+  infa-dns:
+    image: adguard/adguardhome:latest
+    container_name: infa-dns
+    hostname: infa-dns
+    restart: unless-stopped
+    volumes:
+      - infa-dns-work:/opt/adguardhome/work
+      - infa-dns-conf:/opt/adguardhome/conf
+    mem_limit: 256m
+    networks:
+      infa:
+      infa_lan:
+        ipv4_address: 192.168.1.201
+
 
 
 volumes:
@@ -359,8 +375,17 @@ volumes:
     name: infa-tempo-data
   infa-grafana-data:
     name: infa-grafana-data
+  infa-dns-work:
+    name: infa-dns-work
+  infa-dns-conf:
+    name: infa-dns-conf
+
 
 networks:
   # fixed name, so other projects can join it: networks: { infa: { external: true } }
   infa:
     name: infa
+  infa_lan:
+    name: petkit-local_petkit_net
+    external: true
+
