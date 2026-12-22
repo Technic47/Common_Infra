@@ -351,6 +351,10 @@ services:
       infa:
       infa_lan:
         ipv4_address: 192.168.1.201
+        ipv6_address: fd00:1:1::201
+        # MAC закреплён: link-local (EUI-64) = fe80::18c9:2ff:fea9:1ad1 — его прописываем
+        # в IPv6 DNS1/DNS2 на роутере (и проверяем docker exec infa-dns cat /proc/net/if_inet6).
+        mac_address: "1a:c9:02:a9:1a:d1"
 
 
 
